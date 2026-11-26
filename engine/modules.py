@@ -92,7 +92,8 @@ class Attention:
 
         return q, k
 
-    def forward(self, x):
+
+    def forward(self, x, past_key_value=None):
         batch, seq_len, hidden_size = x.shape
 
         q = self._linear("q_proj", x)
@@ -111,10 +112,24 @@ class Attention:
             batch, seq_len, self.num_kv_heads, self.head_dim
         ).transpose(1, 2)
 
-        position_ids = torch.arange(seq_len, device=x.device)
+        past_len = 0 if past_key_value is None else past_key_value[0].shape[2]
+
+        position_ids = torch.arange(
+            past_len,
+            past_len + seq_len,
+            device=x.device
+        )
+
         q, k = self.apply_rope(q, k, position_ids)
 
-        # Expand the 2 KV heads to 14 attention heads.
+        if past_key_value is not None:
+            past_k, past_v = past_key_value
+
+            k = torch.cat([past_k, k], dim=2)
+            v = torch.cat([past_v, v], dim=2)
+
+        present_key_value = (k, v)
+
         groups = self.num_heads // self.num_kv_heads
 
         k = k.repeat_interleave(groups, dim=1)
@@ -122,13 +137,16 @@ class Attention:
 
         output = F.scaled_dot_product_attention(
             q, k, v,
-            is_causal=True
+            is_causal=(past_len == 0 and seq_len > 1)
         )
 
         output = output.transpose(1, 2).contiguous()
         output = output.view(batch, seq_len, hidden_size)
 
-        return self._linear("o_proj", output)
+        output = self._linear("o_proj", output)
+
+        return output, present_key_value
+
 
 
 class MLP:
@@ -156,18 +174,20 @@ class TransformerBlock:
         self.attention = Attention()
         self.mlp = MLP()
 
-    def forward(self, x):
+    def forward(self, x, past_key_value=None):
         residual = x
         x = self.input_norm.forward(x)
-        x = self.attention.forward(x)
-        x = residual + x
+        attention_output, present_key_value = self.attention.forward(
+            x, past_key_value
+        )
+        x = residual + attention_output
 
         residual = x
         x = self.post_attention_norm.forward(x)
         x = self.mlp.forward(x)
         x = residual + x
 
-        return x
+        return x, present_key_value
 
 
 class LMHead:

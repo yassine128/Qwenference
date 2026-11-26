@@ -92,13 +92,26 @@ class tokenizer:
 
         return result
 
+
     def decode(self, token_ids):
         reverse_vocab = {
             token_id: token
             for token, token_id in self.vocab.items()
         }
 
-        tokens = [reverse_vocab[token_id] for token_id in token_ids]
+        special_tokens = {
+            item["id"]: item["content"]
+            for item in self.tokenizer["added_tokens"]
+        }
+
+        tokens = []
+
+        for token_id in token_ids:
+            if token_id in special_tokens:
+                tokens.append(special_tokens[token_id])
+            else:
+                tokens.append(reverse_vocab[token_id])
+
         text = "".join(tokens)
 
         byte_decoder = {
@@ -106,8 +119,11 @@ class tokenizer:
             for byte, char in self.byte_encoder.items()
         }
 
-        byte_values = bytearray(
-            byte_decoder[char] for char in text
-        )
+        result = bytearray()
 
-        return byte_values.decode("utf-8", errors="replace")
+        for char in text:
+            if char not in byte_decoder:
+                continue
+            result.append(byte_decoder[char])
+
+        return result.decode("utf-8", errors="replace")

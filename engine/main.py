@@ -109,18 +109,32 @@ class engine:
     def tokenize(self, sentence):
         return self.tokenizer.tokenize(sentence)
 
+
     @torch.inference_mode()
-    def forward_ids(self, input_ids):
+    def forward_ids(self, input_ids, past_key_values=None):
         x = self.model["embedding"].forward(input_ids)
 
+        new_caches = []
+
         for layer_id in range(self.num_layers):
-            x = self.model[str(layer_id)].forward(x)
+
+            past = (
+                None
+                if past_key_values is None
+                else past_key_values[layer_id]
+            )
+
+            x, present = self.model[str(layer_id)].forward(x, past)
+
+            new_caches.append(present)
 
         x = self.model["final_norm"].forward(x)
         logits = self.model["lm_head"].forward(x)
 
-        return logits
+        return logits, new_caches
 
+
+    @torch.inference_mode()
     def generate(self, prompt, max_new_tokens=100):
         input_ids = torch.tensor(
             [self.tokenizer.tokenize(prompt)],
@@ -128,28 +142,28 @@ class engine:
             device=self.device
         )
 
-        generated_ids = input_ids.clone()
+        logits, past_key_values = self.forward_ids(input_ids)
+
+        generated_ids = []
 
         for _ in range(max_new_tokens):
-            logits = self.forward_ids(generated_ids)
-            next_token_logits = logits[:, -1, :]
-
             next_token = torch.argmax(
-                next_token_logits,
+                logits[:, -1, :],
                 dim=-1,
                 keepdim=True
-            )
-
-            generated_ids = torch.cat(
-                [generated_ids, next_token],
-                dim=1
             )
 
             if next_token.item() == self.tokenizer.eos_token_id:
                 break
 
-        new_tokens = generated_ids[0, input_ids.shape[1]:].tolist()
-        return self.tokenizer.decode(new_tokens)
+            generated_ids.append(next_token.item())
+
+            logits, past_key_values = self.forward_ids(
+                next_token,
+                past_key_values
+            )
+
+        return self.tokenizer.decode(generated_ids)
 
 
 
