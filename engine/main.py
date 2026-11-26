@@ -16,9 +16,15 @@ class engine:
         self.config = json.loads(Path(f"{self.path}/config.json").read_text(encoding="utf-8"))
         self.tokenizer = tokenizer()
         self.path = "./model/Qwen2.5-0.5B-Instruct"
+        self.device = torch.device(
+            "cuda" if torch.cuda.is_available() else "cpu"
+        )
 
         self.weights = {
-            name: tensor.to(torch.float16)
+            name: tensor.to(
+                device=self.device,
+                dtype=torch.float16
+            )
             for name, tensor in self.weights.items()
         }
 
@@ -103,21 +109,58 @@ class engine:
     def tokenize(self, sentence):
         return self.tokenizer.tokenize(sentence)
 
-    def forward(self, input):
-        input_ids = torch.tensor(
-            [self.tokenizer.tokenize(input)],
-            dtype=torch.long
-        )
+    @torch.inference_mode()
+    def forward_ids(self, input_ids):
         x = self.model["embedding"].forward(input_ids)
+
         for layer_id in range(self.num_layers):
             x = self.model[str(layer_id)].forward(x)
+
         x = self.model["final_norm"].forward(x)
         logits = self.model["lm_head"].forward(x)
+
         return logits
+
+    def generate(self, prompt, max_new_tokens=100):
+        input_ids = torch.tensor(
+            [self.tokenizer.tokenize(prompt)],
+            dtype=torch.long,
+            device=self.device
+        )
+
+        generated_ids = input_ids.clone()
+
+        for _ in range(max_new_tokens):
+            logits = self.forward_ids(generated_ids)
+            next_token_logits = logits[:, -1, :]
+
+            next_token = torch.argmax(
+                next_token_logits,
+                dim=-1,
+                keepdim=True
+            )
+
+            generated_ids = torch.cat(
+                [generated_ids, next_token],
+                dim=1
+            )
+
+            if next_token.item() == self.tokenizer.eos_token_id:
+                break
+
+        new_tokens = generated_ids[0, input_ids.shape[1]:].tolist()
+        return self.tokenizer.decode(new_tokens)
+
+
 
 
 e = engine()
+print("Running on:", e.device)
+prompt = (
+    "<|im_start|>user\n"
+    "Is mars colder or hoter than earth?\n"
+    "<|im_end|>\n"
+    "<|im_start|>assistant\n"
+)
 
-logits = e.forward("Hello!")
-
-print("Logits shape:", logits.shape)
+print(e.generate(prompt))

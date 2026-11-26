@@ -11,6 +11,8 @@ class tokenizer:
 
         self.bpe_ranks = {}
 
+        self.eos_token_id = "<|im_end|>"
+
         for rank, merge in enumerate(self.tokenizer["model"]["merges"]):
             if isinstance(merge, str):
                 pair = tuple(merge.split(" ", 1))
@@ -89,3 +91,23 @@ class tokenizer:
             result.extend(ids)
 
         return result
+
+    def decode(self, token_ids):
+        reverse_vocab = {
+            token_id: token
+            for token, token_id in self.vocab.items()
+        }
+
+        tokens = [reverse_vocab[token_id] for token_id in token_ids]
+        text = "".join(tokens)
+
+        byte_decoder = {
+            char: byte
+            for byte, char in self.byte_encoder.items()
+        }
+
+        byte_values = bytearray(
+            byte_decoder[char] for char in text
+        )
+
+        return byte_values.decode("utf-8", errors="replace")
