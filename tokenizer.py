@@ -5,7 +5,7 @@ import regex
 
 class tokenizer:
     def __init__(self):
-        self.path = "./model/Qwen2.5-0.5B-Instruct"
+        self.path = "./Qwen2.5-0.5B-Instruct"
         self.tokenizer = json.loads(Path(f"{self.path}/tokenizer.json").read_text(encoding="utf-8"))
         self.vocab = self.tokenizer["model"]["vocab"]
 

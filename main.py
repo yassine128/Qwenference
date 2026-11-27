@@ -11,11 +11,10 @@ from modules import *
 
 class engine:
     def __init__(self):
-        self.path = "./model/Qwen2.5-0.5B-Instruct"
+        self.path = "./Qwen2.5-0.5B-Instruct"
         self.weights = load_file(f"{self.path}/model.safetensors")
         self.config = json.loads(Path(f"{self.path}/config.json").read_text(encoding="utf-8"))
         self.tokenizer = tokenizer()
-        self.path = "./model/Qwen2.5-0.5B-Instruct"
         self.device = torch.device(
             "cuda" if torch.cuda.is_available() else "cpu"
         )
